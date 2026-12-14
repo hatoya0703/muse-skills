@@ -45,9 +45,12 @@ Query the last 7 days only. Inspect the schema first; table names are examples. 
 
 ### W3. Sample the chats (budgeted)
 
-Budget for message text read in one run: **40,000 characters**, at most **10 chats**, from the last 7 days. Never pour whole chats into the context.
+Budget for message text fetched in one run: **40,000 characters** (everything fetched counts, kept or not), at most **10 chats**, from the last 7 days. Never pour whole chats into the context.
 
-1. List the chats active in the window with the chat listing tool. Write `chats.json` in the scratchpad: `[{"chat": "<id>", "last": "<ISO time>", "user_turns": <n>}]`. If the listing cannot give a user-turn count, take it from a bounded read of that chat; if neither works, write "chat listing lacks counts; deep analysis skipped" in the report. Do not guess.
+1. List the chats active in the window with the chat listing tool. Do not read any chat body to count turns.
+   - Skip chats the listing marks as internal (handoffs, scheduled-job deliveries). The Muse chat listing has no origin field, so in practice: every listed chat is a user chat, but its newest turns are mostly internal handoffs and job deliveries — that is handled in step 3, not by exclusion here.
+   - Write `chats.json` as `[{"chat": "<id>", "last": "<ISO time>", "user_turns": <n>}]`. If the listing gives a user-turn or message count, use it.
+   - If it gives no count (the Muse listing does not), write `"user_turns": 99` for every chat. 99 means "unknown", not data: the plan then ranks by recency only and cannot drop short chats. Drop a chat after reading it if it has fewer than 2 user-written messages, and put "user_turns unknown" in the coverage line.
 2. `python3 scripts/deep_plan.py --chats chats.json --state ~/workspace/insights/deep-state.json`
    - It drops chats with fewer than 2 user turns and chats unchanged since their last analysis, ranks the rest by user turns (more first), then newer, then id, and keeps the top 10.
    - It gives each chat a quota of user+assistant turn pairs (budget ÷ chats ÷ 600, never more than the chat has).
@@ -57,7 +60,8 @@ Budget for message text read in one run: **40,000 characters**, at most **10 cha
    - (b) user turns that look like a correction or complaint (違う, ちがう, そうじゃ, 訂正, やり直, だめ, ダメ, なんで, 前も, また, さっき言った), up to half of the quota;
    - (c) the newest remaining user turns.
    Take each chosen user turn with the assistant reply right after it. Keep the first 400 characters of the user message and the first 200 of the reply. Put them in chronological order. Stop reading a chat when its quota is full.
-4. If the characters read so far exceed the budget, stop. List the unread chats as "not read (budget)". Do not trim silently.
+   Read each selected chat once, in one bounded call of at most 2 × (pairs) newest turns. Do not probe chats the plan did not select. Only messages written by the user, and the assistant reply right after each, count as turns; discard handoff and job-delivery messages from the notes. The read tool has no character cap and no author filter, so a single internal handoff can be tens of thousands of characters: count it against the budget in full.
+4. The budget counts every character fetched, including messages you then discard. When the fetched total reaches the budget, stop and list the unread chats as "not read (budget)". Do not trim silently.
 5. For each chat read, keep short private notes in the context only (never write message text to any file): goal, outcome (done / partial / failed / unknown), friction class if any (use the seven classes above), what worked, an instruction the user repeated, a candidate for a skill, cron job or rule. Then drop the text.
 
 ### W4. Correction entries from the daily logs

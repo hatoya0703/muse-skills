@@ -45,7 +45,7 @@ The window is a rolling N days whose last day is partial, so compare the per-day
 
 | rule | value |
 |---|---|
-| message text read per run | 40,000 characters |
+| message text fetched per run | 40,000 characters (everything fetched counts, kept or not) |
 | chats per run | 10 at most |
 | skipped | fewer than 2 user turns; unchanged since the last analysis (state file) |
 | order | more user turns first, then newer, then id |
@@ -63,7 +63,7 @@ Claude Code's `/insights` is described here from third-party articles only; I co
 | `/insights` item (third-party description) | muse-insights | verdict |
 |---|---|---|
 | Last 30 days, capped sessions per run, filters (subagent sessions, under 2 user messages, under 1 minute) | Last 7 days, 10 chats, 40,000 characters, under 2 user turns skipped | design difference (smaller budget) |
-| Per-session extraction: goal, outcome, satisfaction, helpfulness, friction types, success, user's repeated instructions | Per-chat private notes: goal, outcome, friction class, what worked, repeated instruction, candidate | equivalent in aspects; no satisfaction or helpfulness score |
+| Per-session extraction: goal, outcome, satisfaction, helpfulness, friction types, success, user's repeated instructions | Per-chat private notes: goal, outcome, friction class, what worked, repeated instruction, candidate | equivalent in aspects (not yet verified in a real run); no satisfaction or helpfulness score |
 | Per-session cache so only new sessions are analysed | `deep-state.json` (chat id and time); unchanged chats are skipped; results are not cached | partly equivalent |
 | Statistics: sessions, messages, duration, tokens, commits, active days, hours of day | Resident size, corrections by class and day, requests by route, cron runs; token and tool-call tables return no rows; no hour-of-day | **lacking** (no data source) |
 | At a Glance (working / hindering / quick win / ambitious) | At a Glance, same four | equivalent |
