@@ -1,87 +1,110 @@
 # muse-insights — usage patterns, friction analysis, improvement proposals
 
-Build a retrospective report on how the agent has been used recently: what works, where friction piles up, and what to change. It is a Muse-side counterpart to a coding-agent "insights" review, written from scratch around Muse's own data.
+Build a retrospective report on how the agent has been used: what works, where friction piles up, what to change. A Muse-side counterpart to a coding-agent "insights" review, written around Muse's own data.
 
-## When to run
+## Modes
 
-- The user asks for "insights", a usage-pattern review, or a friction analysis.
-- A daily task calls this skill (see "Daily operation").
+- **Daily (script only).** Runs `scripts/insights.py`, diffs against the previous report, posts a short summary. It reads no chats, no daily-log text, and does not query muse.db.
+- **Weekly (deep).** The full procedure below: script numbers, muse.db aggregates, sampled chats, correction entries, a written report. Run it once a week in the morning (07:00–12:00), or when the user asks for "insights", a usage review, or a friction analysis.
 
-## Procedure
+Why not deep every day: the window is a rolling 7 days, so a daily deep run would re-read about 6/7 of the same conversations, at the cost of one long agent run each day. Per-chat state (below) removes most of that overlap, but a weekly cadence still gives the clearest signal.
 
-### 1. Quantitative metrics (script)
+## Daily procedure
 
-From the skill directory, with the previous report if one exists:
-
-`python3 scripts/insights.py --days 7 --prev ~/workspace/insights/<latest earlier report>.md --out ~/workspace/insights/YYYY-MM-DD.md`
+`python3 scripts/insights.py --days 7 --prev ~/workspace/insights/<latest earlier daily report>.md --out ~/workspace/insights/YYYY-MM-DD.md`
 
 Options: `--days N` (default 7), `--prev PATH`, `--out PATH` (default stdout), `--home PATH` (default `~`), `--selftest`.
 
-The report starts with **Warnings**. Read them first:
+The report starts with **Warnings**; read them first:
 
-- `unreadable` means a file exists but could not be read (permission, encoding, too large). The numbers are then incomplete. Say so in the report and in the chat summary; never present an incomplete report as normal.
-- `not found` (a file or folder simply absent) is not an error.
-- The script ignores correction-tag lines that are only the format legend, and counts the rest by class (事実, 根拠, 状態, 手順, 漏れ, 解釈, その他). It never prints the free-text kind label.
+- `unreadable` means a file exists but could not be read (permission, encoding, too large). The numbers are incomplete: say so in the report and as the first line of the chat summary. Never present an incomplete report as normal.
+- `not found` (simply absent) is not an error.
+- Correction-tag lines that are only the format legend are ignored; the rest are counted by class (事実, 根拠, 状態, 手順, 漏れ, 解釈, その他). The free-text kind label is never printed.
 
-Numbers to know before interpreting them:
+Reading the numbers:
 
-- Resident total is the sum of six files in characters. It is not tokens, and it does not include other text loaded at start-up (skill descriptions, today's log). There is no absolute threshold: a growth of 5% or more against the previous report triggers a warning.
-- The window is a rolling 7 days and the last day is partial. Compare per-day counts (the table) or the script's **Diff vs previous report**, not two window totals.
-- "Cron definition files" counts `.md` files on disk. It is not the number of live jobs.
-- Goals counts every `GOAL.md` regardless of status. Skills counts `workspace/custom-skills` only.
+- Resident total is the sum of six files in characters, not tokens, and excludes other start-up text (skill descriptions, today's log). There is no absolute threshold; growth of 5% or more vs the previous report warns.
+- The window is a rolling 7 days and its last day is partial. Compare the per-day table or the **Diff vs previous report**, never two window totals.
+- "Cron definition files" counts `.md` files on disk, not live jobs. Goals counts every `GOAL.md` regardless of status. Skills counts `workspace/custom-skills` only.
 
-### 2. Runtime numbers (muse.db)
+Chat summary (three to five lines): what moved since the previous report (diff and Warnings); if `~/workspace/insights/proposals.md` has an escalated proposal, it goes first. If nothing moved and nothing is escalated, one line saying so. Link to the saved file.
 
-The script cannot read the database. Query it through the muse.db tool for the last 7 days:
+## Weekly procedure
 
-- Token usage per day and per model (e.g. `agent.token_usage`).
-- Tool-call counts, failure rate, and the slowest tools (e.g. `runtime.tool_calls`).
-- Sub-agent spawns and their outcomes.
-- Cron runs: count, failures, skipped runs (e.g. `scheduler.job_runs`). Reconcile the number of live jobs with the script's "cron definition files" and report the gap.
+### W1. Script numbers
 
-Those table names are examples. Inspect the schema first and adapt; if a table is missing, say so in the report instead of guessing.
+Run the daily command. Save to `~/workspace/insights/weekly-YYYY-MM-DD.md`; use the previous weekly report as `--prev`.
 
-### 3. Classify friction from the daily logs
+### W2. Runtime numbers (muse.db, through the muse.db tool)
 
-The script already gives counts per class. Read the correction entries in `~/memory/YYYY-MM-DD.md` only for the two most frequent classes and for any class listed under "Repeating classes". For each class write:
+Query the last 7 days only. Inspect the schema first; table names are examples. Heavy views can time out: if a query times out or returns nothing, write "no data (reason)" in the report. Never guess a figure and never fill a gap from memory.
 
-- the count and its change (from the script's diff),
-- one representative example, **generalized**: no proper nouns (people, companies, products, projects, URLs, amounts, IDs, file paths) and no quoted text; describe the kind of mistake and the step where it happened,
-- whether a standing rule, a check, or a script would have prevented it.
+- Requests by route (e.g. `runtime.requests`): counts per route and per day.
+- Cron runs (e.g. `scheduler.job_runs`): succeeded, failed, skipped. Reconcile live jobs with the script's "cron definition files" and report the gap.
+- Token usage, tool calls, compactions, sub-agent spawns: query them; if they return 0 rows, say "no data" (do not say "zero usage").
 
-### 4. Write the report
+### W3. Sample the chats (budgeted)
 
-Use this order:
+Budget for message text read in one run: **40,000 characters**, at most **10 chats**, from the last 7 days. Never pour whole chats into the context.
 
-1. **At a Glance** — four short items: what is working, what is getting in the way, a quick win, an ambitious improvement. Base them on the Warnings and the diff, not on a fixed pattern.
-2. **Numbers** — script and muse.db figures, as a compact table.
-3. **Work areas** — what the time went to (goals, skills, cron jobs), with rough shares.
+1. List the chats active in the window with the chat listing tool. Write `chats.json` in the scratchpad: `[{"chat": "<id>", "last": "<ISO time>", "user_turns": <n>}]`. If the listing cannot give a user-turn count, take it from a bounded read of that chat; if neither works, write "chat listing lacks counts; deep analysis skipped" in the report. Do not guess.
+2. `python3 scripts/deep_plan.py --chats chats.json --state ~/workspace/insights/deep-state.json`
+   - It drops chats with fewer than 2 user turns and chats unchanged since their last analysis, ranks the rest by user turns (more first), then newer, then id, and keeps the top 10.
+   - It gives each chat a quota of user+assistant turn pairs (budget ÷ chats ÷ 600, never more than the chat has).
+   - Warnings: if the budget is too small or the plan failed, state it in the report and skip W3 and W5's chat part. Do not read chats "anyway".
+3. For each selected chat, in rank order, read it with the chat read tool, newest part first and bounded, and choose turns by this rule until the quota is full:
+   - (a) the first user turn after the chat's previous analysis time ("analysed up to"; if none, the chat's first user turn);
+   - (b) user turns that look like a correction or complaint (違う, ちがう, そうじゃ, 訂正, やり直, だめ, ダメ, なんで, 前も, また, さっき言った), up to half of the quota;
+   - (c) the newest remaining user turns.
+   Take each chosen user turn with the assistant reply right after it. Keep the first 400 characters of the user message and the first 200 of the reply. Put them in chronological order. Stop reading a chat when its quota is full.
+4. If the characters read so far exceed the budget, stop. List the unread chats as "not read (budget)". Do not trim silently.
+5. For each chat read, keep short private notes in the context only (never write message text to any file): goal, outcome (done / partial / failed / unknown), friction class if any (use the seven classes above), what worked, an instruction the user repeated, a candidate for a skill, cron job or rule. Then drop the text.
+
+### W4. Correction entries from the daily logs
+
+The script gives counts per class. Read the correction entries in `~/memory/YYYY-MM-DD.md` only for the two most frequent classes and any class under "Repeating classes", at most 20 entries per class, each cut to 200 characters.
+
+### W5. Write the report
+
+Start with a **coverage line**: chats read of chats listed, pairs read, characters used of the budget, chats not read and why, and every "no data" item from W2. Without it the report is not finished.
+
+Order:
+
+1. **At a Glance** — what is working, what is getting in the way, a quick win, an ambitious improvement. Base them on the Warnings, the diff and the notes, not on a fixed pattern.
+2. **Numbers** — script and muse.db figures in one compact table; gaps marked "no data".
+3. **Work areas** — four to five groups from the chat notes and goals, with the number of chats read in each.
 4. **Interaction style** — how requests arrive, how much steering is needed, how corrections happen.
-5. **Friction analysis** — the classes from step 3, most frequent first.
-6. **Features and new ways to use** — existing skills, cron jobs, or sub-agents that would remove a friction class; new ones worth building.
-7. **Proposals** — see "Proposal state" below. For resident files, give ready-to-paste text and name the target file; prefer moving detail into a skill over growing resident files.
-8. **Next actions** — at most five, each with an owner and a size (small / medium / large).
+5. **What works** — up to three, each tied to a chat group.
+6. **Friction analysis** — classes, most frequent first. For each: count and change, up to two generalized examples (below), and whether a rule, a check or a script would have prevented it.
+7. **Suggestions** — (a) ready-to-paste additions for resident files (name the file; prefer moving detail into a skill over growing resident files); (b) features to try: skills, cron jobs, sub-agents, rules that would remove a friction class; (c) instructions the user repeated in several chats.
+8. **On the horizon** — up to three ambitious directions, each with a one-line first step.
+9. **Next actions** — at most five, each with an owner and a size (small / medium / large).
+
+Examples are **generalized**: no proper nouns (people, companies, products, projects, URLs, amounts, IDs, file paths), no chat titles or ids (write "chat A", "chat B"), no quoted text, no secrets. Describe the kind of mistake and the step where it happened. Before saving, re-read the draft for these once.
+
+### W6. State
+
+After the report is saved: put the `state-json:` line from the plan into `~/workspace/insights/deep-state.json` (delete the chats you did not read first), then update `proposals.md`. That file holds only chat ids and timestamps; never put it in a public repository.
 
 ## Rules
 
-- Numbers come from measurements only. Label anything inferred as "inference" and keep it apart from measured figures.
-- Do not copy personal information, credentials, or message bodies into the report. Refer to files by name; describe incidents in general terms (step 3).
-- Do not edit resident files yourself. Proposals only; the user decides. (This is an instruction to you; the script itself writes only to `--out`.)
+- Numbers come from measurements only. Label inference as "inference", apart from measured figures.
+- Never copy personal information, credentials or message bodies into the report or into any file.
+- Do not edit resident files. Proposals only; the user decides. (An instruction to you; the scripts write only to `--out`.)
 
 ## Proposal state
 
-Keep `~/workspace/insights/proposals.md` (this file is the only state; it is not a resident file). One line per proposal:
+Keep `~/workspace/insights/proposals.md` (the only proposal state; not a resident file). One line per proposal:
 
 `- [open|adopted|rejected|hold] <short id> | first seen YYYY-MM-DD | last listed YYYY-MM-DD | listed N times | one-sentence proposal`
 
-- New proposal: add as `open` and list it.
-- `rejected`: never list it again, unless its class count has risen by half or more since the rejection; then list it once as "reconsider" with both numbers.
+- New: add as `open` and list it.
+- `rejected`: do not list again unless its class count has risen by half or more since the rejection; then list it once as "reconsider" with both numbers.
 - `hold`: list again only after 14 days.
-- `adopted`: do not list. After 7 days, check the class count; if it did not fall, mark it "no effect seen" and list it once.
-- An `open` proposal listed three reports in a row without a decision is **escalated**: it goes first in the chat summary as "needs a decision (3rd report)". When the user answers, update the state at once.
-- Do not generate a generic proposal ("turn it into a rule") without saying which rule, which file, and which example it would have caught.
+- `adopted`: do not list. After 7 days check the class count; if it did not fall, mark "no effect seen" and list once.
+- An `open` proposal listed in two weekly reports in a row without a decision is **escalated**: first line of the next chat summary, "needs a decision". Update the state as soon as the user answers.
+- No generic proposal ("turn it into a rule") without saying which rule, which file, and which example it would have caught.
 
-## Daily operation
+## Weekly chat summary
 
-- Save the report to `~/workspace/insights/YYYY-MM-DD.md` and pass the latest earlier report as `--prev`. If there is none, say so.
-- Chat summary: three to five lines. Only what moved since the previous report (from the diff and Warnings), then the top proposal or the escalated one. If any Warning is `unreadable`, it is the first line. If nothing moved and nothing is escalated, send one line saying so. Link to the saved file instead of pasting it.
+Three to five lines: the coverage line in short form, what changed since the last weekly report, the top proposal or the escalated one, and the link to the saved file. If any Warning is `unreadable` or the deep part was skipped, say so first.
